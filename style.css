@@ -98,3 +98,4 @@ input, select, textarea { display: block; width: 100%; margin-top: 4px; padding:
 
 @media (max-width: 380px) { .scorebox .big { font-size: 34px; } .key { padding: 15px 0; } .grid3 { grid-template-columns: 1fr 1fr; } }
 .mt th:nth-child(2), .mt td:nth-child(2) { text-align: left; }
+.nm { margin: 6px 0; }

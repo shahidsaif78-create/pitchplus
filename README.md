@@ -19,6 +19,8 @@ It is a Progressive Web App (PWA): open it once and you can install it on your p
   - Result: *"Team won by N runs / N wickets"* or *"Match tied"*
 - **Full scorecard**: batting (R, B, 4s, 6s, SR, how out), extras, fall of wickets, yet to bat, bowling (O, M, R, W, Econ, wides, no-balls)
 - **Automatic Man of the Match**: points-based system with a live "MoM race" during the match
+- **Edit player names anytime**, even mid-match; all runs, wickets and catches move to the new name
+- **Change bowler mid-over** (injury etc.); the rest of the over is credited to the new bowler
 - **Unlimited Undo**: fix any mistake, even after the match ends
 - **Auto-save**: refresh or close the app and the match continues from the same ball
 - **Match history**: the last 50 matches are saved on the device

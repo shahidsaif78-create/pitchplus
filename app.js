@@ -168,11 +168,13 @@
     const b = app.querySelector('#more');
     if (!b) return;
     b.onclick = () => sheet('Menu',
+      '<button class="btn" id="mNames">✎ Edit player names</button>' +
       '<button class="btn" id="mShare">Share summary</button>' +
       '<button class="btn" id="mExport">Export match (JSON)</button>' +
       '<button class="btn" id="mEnd">End current innings</button>' +
       '<button class="btn danger" id="mAbandon">Abandon match</button>',
       (el) => {
+        el.querySelector('#mNames').onclick = () => renameSheet();
         el.querySelector('#mShare').onclick = () => share(M, S);
         el.querySelector('#mExport').onclick = () => exportJson(M);
         el.querySelector('#mEnd').onclick = () => { if (confirm('End this innings now?')) push({ t: 'endInnings' }); };
@@ -258,7 +260,9 @@
         '<button class="key kx" data-x="wd">Wd</button><button class="key kx" data-x="nb">Nb</button>' +
         '<button class="key kx" data-x="b">Bye</button><button class="key kx" data-x="lb">LB</button>' +
         '<button class="key kw" id="wkt">OUT</button><button class="key ku" id="undo">↶</button>' +
-        '</section><div class="row tools"><button class="btn sm ghost" id="swap">⇄ Swap strike</button></div>';
+        '</section><div class="row tools"><button class="btn sm ghost" id="swap">⇄ Swap strike</button>' +
+        '<button class="btn sm ghost" id="chBowl">⟳ Change bowler</button>' +
+        '<button class="btn sm ghost" id="names">✎ Names</button></div>';
     } else if (tab === 'card') {
       body = scorecardHtml(M, S);
     } else {
@@ -276,6 +280,8 @@
     app.querySelector('#wkt').onclick = () => wicketSheet(I);
     app.querySelector('#undo').onclick = undo;
     app.querySelector('#swap').onclick = () => push({ t: 'swap' });
+    app.querySelector('#chBowl').onclick = () => changeBowlerSheet(I);
+    app.querySelector('#names').onclick = () => renameSheet();
   }
 
   function extraSheet(x) {
@@ -318,6 +324,59 @@
           push({ t: 'ball', r, w });
         };
       });
+  }
+
+  /* ---------- change bowler mid-over ---------- */
+  function changeBowlerSheet(I) {
+    const max = M.maxOversPerBowler * 6;
+    const list = M.teams[1 - I.bt].players.map((p) => {
+      const w = I.bowl[p];
+      const off = p === I.bowler || p === I.lastBowler || (w && w.balls >= max);
+      const note = p === I.bowler ? 'bowling now' : p === I.lastBowler ? 'bowled last over' : (w && w.balls >= max) ? 'quota done' : '';
+      return '<button class="pick" data-p="' + esc(p) + '"' + (off ? ' disabled' : '') + '><span>' + esc(p) +
+        '</span><span class="muted small">' + note + '</span></button>';
+    }).join('');
+    sheet('Change bowler (rest of this over)',
+      '<p class="muted small">Use this if the bowler gets injured or leaves mid-over. To fix a wrong selection before any ball, Undo is also fine.</p>' + list,
+      (el) => el.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => push({ t: 'bowler', p: b.dataset.p })));
+  }
+
+  /* ---------- rename players (works mid-match, keeps all stats) ---------- */
+  function renameSheet() {
+    let h = '<p class="muted small">Change any name – all scores, wickets and catches move to the new name.</p>';
+    M.teams.forEach((t, ti) => {
+      h += '<h2 class="sec">' + esc(t.name) + '</h2>';
+      t.players.forEach((p, pi) => {
+        h += '<input class="nm" data-t="' + ti + '" data-i="' + pi + '" value="' + esc(p) + '" maxlength="30">';
+      });
+    });
+    h += '<button class="btn primary big" id="saveNames">Save names</button>';
+    sheet('Edit player names', h, (el) => {
+      el.querySelector('#saveNames').onclick = () => {
+        const next = [[...M.teams[0].players], [...M.teams[1].players]];
+        el.querySelectorAll('.nm').forEach((inp) => { next[+inp.dataset.t][+inp.dataset.i] = inp.value.trim(); });
+        for (let t = 0; t < 2; t++) {
+          if (next[t].some((n) => !n)) return alert('Name cannot be empty.');
+          if (new Set(next[t]).size !== next[t].length) return alert(M.teams[t].name + ': two players have the same name.');
+        }
+        const map = [{}, {}];
+        for (let t = 0; t < 2; t++) M.teams[t].players.forEach((old, i) => { if (old !== next[t][i]) map[t][old] = next[t][i]; });
+        const S = E.replay(M);
+        const ren = (team, n) => (n in map[team] ? map[team][n] : n);
+        M.events.forEach((e, i) => {
+          const inn = S.evInn[i];
+          if (inn === undefined) return;
+          const bt = S.inns[inn].bt, ft = 1 - bt;
+          if (e.t === 'openers') { e.s = ren(bt, e.s); e.ns = ren(bt, e.ns); }
+          if (e.t === 'newBatter') e.p = ren(bt, e.p);
+          if (e.t === 'bowler') e.p = ren(ft, e.p);
+          if (e.t === 'ball' && e.w && e.w.f) e.w.f = ren(ft, e.w.f);
+        });
+        M.teams[0].players = next[0];
+        M.teams[1].players = next[1];
+        save(); render();
+      };
+    });
   }
 
   /* ---------- scorecard / MoM ---------- */

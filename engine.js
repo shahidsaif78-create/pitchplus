@@ -58,7 +58,7 @@
   }
 
   function replay(m) {
-    const S = { inns: [newInnings(m.battingFirst)], field: {}, target: null, result: null };
+    const S = { inns: [newInnings(m.battingFirst)], field: {}, target: null, result: null, evInn: [] };
     const wktLimit = m.playersPerSide - 1;
     const ballLimit = m.overs * 6;
 
@@ -133,6 +133,7 @@
       const idx = S.inns.length - 1;
       const I = S.inns[idx];
       if (I.complete) break;
+      S.evInn.push(idx);
       switch (e.t) {
         case 'openers':
           I.striker = e.s; I.nonStriker = e.ns; I.started = true;
