@@ -24,6 +24,8 @@ It is a Progressive Web App (PWA): open it once and you can install it on your p
 - **Unlimited Undo**: fix any mistake, even after the match ends
 - **Auto-save**: refresh or close the app and the match continues from the same ball
 - **Update notification**: a yellow bar appears in the app when a new version is published
+- **2nd innings uses 1st-innings names**: players who bowled/fielded are listed first when choosing batters, and the 1st-innings batters come first when choosing bowlers
+- **Cricket ground background**
 - **Match history**: the last 50 matches are saved on the device
 - **Share** the summary (WhatsApp etc.) and **export** the match as JSON
 
@@ -72,7 +74,7 @@ python3 -m http.server 8000
 ├── app.js          # user interface & storage
 ├── sw.js           # service worker (offline cache)
 ├── manifest.json   # PWA manifest
-├── changelog.json  # release notes shown in the app (What's new)
+├── bg/ground.jpg   # cricket ground background
 └── icons/          # app icons
 ```
 
@@ -88,8 +90,8 @@ const state = E.replay(match);
 console.log(E.status(match, state), E.momTable(match, state)[0]);
 ```
 
-> **Releasing an update:** after changing any file, increase `VERSION` in `sw.js` and `APP_VERSION` in `app.js` (e.g. `1.3.0` → `1.4.0`) and add an entry at the top of `changelog.json`.
-> Installed apps check for updates on open and show a yellow **"Update available"** bar with a **What's new** button; tapping **Update** reloads the new version without losing saved matches, and a *What's new* popup lists the changes.
+> **Releasing an update:** after changing any file, increase `VERSION` in `sw.js` and `APP_VERSION` in `app.js` (e.g. `1.3.0` → `1.4.0`).
+> Installed apps check for updates on open and show a yellow **"Update available"** bar; tapping **Update** reloads the new version without losing saved matches.
 
 ## License
 

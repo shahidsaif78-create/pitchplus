@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.4.2';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.5.0';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -89,7 +89,7 @@
   /* ---------- home ---------- */
   function renderHome() {
     const hist = load(LS_HIST, []);
-    let h = '<header class="top"><div class="brand">🏏 PitchPlus</div><button class="ver lnk2" id="verBtn">v' + APP_VERSION + ' · What\'s new</button></header>' +
+    let h = '<header class="top"><div class="brand">🏏 PitchPlus</div><span class="ver">v' + APP_VERSION + '</span></header>' +
       '<main class="wrap"><button class="btn primary big" id="newM">+ New Match</button>';
     h += '<h2 class="sec">Saved matches</h2>';
     if (!hist.length) h += '<p class="muted">No saved matches yet.</p>';
@@ -105,7 +105,6 @@
     h += '</main>';
     app.innerHTML = h;
     app.querySelector('#newM').onclick = () => { draft = true; render(); };
-    app.querySelector('#verBtn').onclick = () => showChangelog();
     app.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
       const m = hist[+b.dataset.view], S = E.replay(m);
       sheet(m.teams[0].name + ' vs ' + m.teams[1].name,
@@ -210,13 +209,11 @@
       '<button class="btn" id="mShare">Share summary</button>' +
       '<button class="btn" id="mExport">Export match (JSON)</button>' +
       '<button class="btn" id="mEnd">End current innings</button>' +
-      '<button class="btn" id="mNew">✨ What\'s new</button>' +
       '<button class="btn danger" id="mAbandon">Abandon match</button>' +
       '<p class="muted small center">PitchPlus v' + APP_VERSION + '</p>',
       (el) => {
         el.querySelector('#mNames').onclick = () => renameSheet();
         el.querySelector('#mInfo').onclick = () => infoSheet();
-        el.querySelector('#mNew').onclick = () => showChangelog();
         el.querySelector('#mShare').onclick = () => share(M, S);
         el.querySelector('#mExport').onclick = () => exportJson(M);
         el.querySelector('#mEnd').onclick = () => { if (confirm('End this innings now?')) push({ t: 'endInnings' }); };
@@ -230,9 +227,28 @@
   function bindUndo() { const u = app.querySelector('#undo'); if (u) u.onclick = undo; }
 
   /* ---------- selections ---------- */
+  // In the 2nd innings, list the players a team already used in the 1st innings first
+  // (its bowlers/fielders now bat, its batters now bowl).
+  function usedFirst(S, team) {
+    const all = M.teams[team].players;
+    if (S.inns.length < 2) return { list: all, used: new Set() };
+    const I1 = S.inns[0];
+    let used = [];
+    if (team === I1.bt) used = I1.batOrder.slice();
+    else {
+      used = I1.bowlOrder.slice();
+      Object.keys(S.field).forEach((k) => {
+        const i = k.indexOf('|');
+        if (+k.slice(0, i) === team) used.push(k.slice(i + 1));
+      });
+    }
+    used = used.filter((n, i) => all.includes(n) && used.indexOf(n) === i);
+    return { list: used.concat(all.filter((n) => !used.includes(n))), used: new Set(used) };
+  }
+  const usedTag = (u, p) => (u.has(p) ? ' <span class="tag2">played 1st inns</span>' : '');
   function renderOpeners(S, I) {
     const idx = S.inns.length - 1;
-    const ps = M.teams[I.bt].players;
+    const ps = usedFirst(S, I.bt).list;
     const opts = (sel) => ps.map((p, i) => '<option' + (i === sel ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
     app.innerHTML = topBar(M.teams[0].name + ' vs ' + M.teams[1].name) + '<main class="wrap">' +
       (idx === 1 ? scoreHead(S, I, idx) : '<section class="scorebox"><div class="status">' + esc(E.status(M, S)) + '</div></section>') +
@@ -252,13 +268,14 @@
     const idx = S.inns.length - 1, ft = 1 - I.bt;
     const max = M.maxOversPerBowler * 6;
     let list = '';
-    M.teams[ft].players.forEach((p) => {
+    const uf = usedFirst(S, ft);
+    uf.list.forEach((p) => {
       const w = I.bowl[p];
       const done = w && w.balls >= max;
       const prev = p === I.lastBowler;
       const fig = w ? E.oversStr(w.balls) + '-' + w.maidens + '-' + w.r + '-' + w.w : '';
       list += '<button class="pick" data-p="' + esc(p) + '"' + (done || prev ? ' disabled' : '') + '>' +
-        '<span>' + esc(p) + '</span><span class="muted small">' + (prev ? 'bowled last over' : done ? 'quota done' : fig) + '</span></button>';
+        '<span>' + esc(p) + usedTag(uf.used, p) + '</span><span class="muted small">' + (prev ? 'bowled last over' : done ? 'quota done' : fig) + '</span></button>';
     });
     app.innerHTML = topBar(M.teams[0].name + ' vs ' + M.teams[1].name) + '<main class="wrap">' + scoreHead(S, I, idx) +
       '<div class="card"><h2 class="sec">Select bowler – over ' + (Math.floor(I.balls / 6) + 1) + '</h2>' + list + '</div>' + undoBtn() + '</main>';
@@ -268,9 +285,10 @@
 
   function renderPickBatter(S, I) {
     const idx = S.inns.length - 1;
-    const avail = M.teams[I.bt].players.filter((p) => !I.batOrder.includes(p));
+    const uf = usedFirst(S, I.bt);
+    const avail = uf.list.filter((p) => !I.batOrder.includes(p));
     const last = I.fow[I.fow.length - 1];
-    let list = avail.map((p) => '<button class="pick" data-p="' + esc(p) + '"><span>' + esc(p) + '</span></button>').join('');
+    let list = avail.map((p) => '<button class="pick" data-p="' + esc(p) + '"><span>' + esc(p) + usedTag(uf.used, p) + '</span></button>').join('');
     if (!avail.length) list = '<p class="muted">No batters left.</p><button class="btn" id="endI">End innings</button>';
     app.innerHTML = topBar(M.teams[0].name + ' vs ' + M.teams[1].name) + '<main class="wrap">' + scoreHead(S, I, idx) +
       (last ? '<div class="card wk">Wicket! <b>' + esc(last.name) + '</b> ' + esc(I.bat[last.name].how) + ' – ' +
@@ -557,26 +575,6 @@
   /* ---------- boot ---------- */
   /* ---------- updates: show a bar when a new version is on GitHub ---------- */
   let userUpdate = false;
-  const LS_SEEN = 'ocs.seenVersion';
-  const vcmp = (a, b) => {
-    const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
-    for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
-    return 0;
-  };
-  async function getChangelog(cacheName) {
-    try {
-      let res = null;
-      if (cacheName && window.caches) res = await (await caches.open(cacheName)).match('./changelog.json');
-      if (!res) res = await fetch('./changelog.json');
-      return await res.json();
-    } catch (e) { return []; }
-  }
-  function notesHtml(list) {
-    if (!list.length) return '<p class="muted">Bug fixes and improvements.</p>';
-    return list.map((v) => '<div class="cl"><div class="cl-v">v' + esc(v.version) +
-      ' <span class="muted small">' + esc(v.date || '') + '</span></div><ul>' +
-      v.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>').join('');
-  }
   function askWorker(w) {
     return new Promise((res) => {
       const ch = new MessageChannel();
@@ -592,34 +590,14 @@
     bar.id = 'updBar';
     bar.className = 'upd';
     bar.innerHTML = '<span class="dot"></span><span>Update' + (info.version ? ' v' + esc(info.version) : '') +
-      ' available</span><button class="lnk" id="updNew">What\'s new</button><button id="updNow">Update</button>';
+      ' available</span><button id="updNow">Update</button>';
     document.body.prepend(bar);
-    bar.querySelector('#updNew').onclick = async () => {
-      const list = (await getChangelog(info.cache)).filter((v) => vcmp(v.version, APP_VERSION) > 0);
-      sheet('What\'s new' + (info.version ? ' in v' + info.version : ''), notesHtml(list) +
-        '<button class="btn primary big" id="updGo">Update now</button>',
-        (el) => { el.querySelector('#updGo').onclick = () => bar.querySelector('#updNow').click(); });
-    };
     bar.querySelector('#updNow').onclick = () => {
       bar.querySelector('#updNow').textContent = 'Updating…';
       userUpdate = true;
       worker.postMessage('SKIP_WAITING');
     };
   }
-  /* after an update: show what changed since the version the user had */
-  async function showWhatsNewOnce() {
-    const seen = load(LS_SEEN, null);
-    if (seen === APP_VERSION) return;
-    store(LS_SEEN, APP_VERSION);
-    const all = await getChangelog();
-    const list = all.filter((v) => vcmp(v.version, APP_VERSION) <= 0 && (!seen || vcmp(v.version, seen) > 0));
-    if (!list.length) return;
-    sheet('✨ Updated to v' + APP_VERSION, notesHtml(list) + '<button class="btn primary big" data-close>OK</button>');
-  }
-  function showChangelog() {
-    getChangelog().then((all) => sheet('What\'s new', notesHtml(all)));
-  }
-
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -643,5 +621,4 @@
     });
   }
   render();
-  showWhatsNewOnce();
 })();
