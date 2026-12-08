@@ -1,0 +1,16 @@
+{
+  "name": "Offline Cricket Scorer",
+  "short_name": "Cricket Scorer",
+  "description": "Score cricket matches offline, see live match status and get Man of the Match automatically.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e1712",
+  "theme_color": "#16241c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
