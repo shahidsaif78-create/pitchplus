@@ -7,6 +7,8 @@ It is a Progressive Web App (PWA): open it once and you can install it on your p
 
 ## Features
 
+- **Two modes on the home screen**: *New Match* (full team scoring) and *Individual Player* (your own record only)
+- **Individual player record**: set up your profile once (name, RHB/LHB, bowling style), then add your batting (runs, balls, 4s, 6s, how out), bowling (overs, maidens, runs, wickets, wides, no-balls) and fielding after every game. Shows career stats: average, strike rate, highest score, 30s/50s/100s, best bowling, economy, 3W/5W, recent scores. Can fill a game automatically from a saved team match where you played, share your record, and back it up / restore it as a JSON file
 - **Match setup**: team names, place/venue, date, day and time, overs, players per side (2–11), player names, toss and decision
 - **Ball-by-ball scoring**: 0, 1, 2, 3, 4, 6, Wide, No-ball, Bye, Leg-bye
 - **Wickets**: bowled, caught, LBW, run out (striker or non-striker, with runs completed), stumped, hit wicket, with fielder credit

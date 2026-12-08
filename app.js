@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.6.1';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.7.0';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -10,6 +10,9 @@
   let M = load(LS_CUR, null);   // current match
   let draft = null;             // new-match form open?
   let tab = 'live';             // live | card | mom
+  let pv = null;                // individual player record: null | 'home' | 'form'
+  let pEdit = null;             // index of the entry being edited
+  let pPrefill = null;          // entry filled from a saved match
 
   /* ---------- storage & helpers ---------- */
   function load(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -76,6 +79,7 @@
   /* ---------- router ---------- */
   function render() {
     closeSheet();
+    if (pv) return pv === 'form' ? renderPForm() : renderPHome();
     if (!M) return draft ? renderSetup() : renderHome();
     const S = E.replay(M);
     if (S.result) return renderResult(S);
@@ -90,7 +94,9 @@
   function renderHome() {
     const hist = load(LS_HIST, []);
     let h = '<header class="top"><div class="brand">🏏 PitchPlus</div><span class="ver">v' + APP_VERSION + '</span></header>' +
-      '<main class="wrap"><button class="btn primary big" id="newM">+ New Match</button>';
+      '<main class="wrap"><div class="modes">' +
+      '<button class="mode" id="newM"><span class="mi">🏟️</span><b>New Match</b><span class="muted small">Score a full team match</span></button>' +
+      '<button class="mode" id="myRec"><span class="mi">👤</span><b>Individual Player</b><span class="muted small">Only my batting & bowling record</span></button></div>';
     h += '<h2 class="sec">Saved matches</h2>';
     if (!hist.length) h += '<p class="muted">No saved matches yet.</p>';
     hist.slice().reverse().forEach((m, i) => {
@@ -105,6 +111,7 @@
     h += '</main>';
     app.innerHTML = h;
     app.querySelector('#newM').onclick = () => { draft = true; render(); };
+    app.querySelector('#myRec').onclick = () => { pv = 'home'; render(); };
     app.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
       const m = hist[+b.dataset.view], S = E.replay(m);
       sheet(m.teams[0].name + ' vs ' + m.teams[1].name,
@@ -207,6 +214,7 @@
       '<button class="btn" id="mNames">✎ Edit player names</button>' +
       '<button class="btn" id="mInfo">📍 Date, time & place</button>' +
       '<button class="btn" id="mShare">Share summary</button>' +
+      '<button class="btn" id="mRec">👤 My player record</button>' +
       '<button class="btn" id="mExport">Export match (JSON)</button>' +
       '<button class="btn" id="mEnd">End current innings</button>' +
       '<button class="btn danger" id="mAbandon">Abandon match</button>' +
@@ -215,6 +223,7 @@
         el.querySelector('#mNames').onclick = () => renameSheet();
         el.querySelector('#mInfo').onclick = () => infoSheet();
         el.querySelector('#mShare').onclick = () => share(M, S);
+        el.querySelector('#mRec').onclick = () => { pv = 'home'; render(); };
         el.querySelector('#mExport').onclick = () => exportJson(M);
         el.querySelector('#mEnd').onclick = () => { if (confirm('End this innings now?')) push({ t: 'endInnings' }); };
         el.querySelector('#mAbandon').onclick = () => {
@@ -685,6 +694,267 @@
     a.download = (m.teams[0].name + '-vs-' + m.teams[1].name).replace(/[^\w-]+/g, '_') + '.json';
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  /* ---------- individual player record (separate from team matches) ---------- */
+  const LS_PLAYER = 'ocs.player';
+  const HOW_OUT = ['not out', 'bowled', 'caught', 'lbw', 'run out', 'stumped', 'hit wicket', 'retired out'];
+  function loadP() {
+    const p = load(LS_PLAYER, null);
+    return p && Array.isArray(p.entries) ? p : { name: '', entries: [] };
+  }
+  const storeP = (p) => store(LS_PLAYER, p);
+  const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  const byDateDesc = (P) => P.entries.map((e, i) => ({ e, i }))
+    .sort((x, y) => (y.e.date || '').localeCompare(x.e.date || '') || (y.e.created || '').localeCompare(x.e.created || ''));
+
+  function careerStats(entries) {
+    const c = { m: entries.length, won: 0, lost: 0, inn: 0, no: 0, r: 0, b: 0, f4: 0, f6: 0, hs: -1, hsNo: false, c30: 0, c50: 0, c100: 0, ducks: 0,
+      binn: 0, balls: 0, md: 0, br: 0, w: 0, wd: 0, nb: 0, best: null, w3: 0, w5: 0, ct: 0, st: 0, ro: 0 };
+    entries.forEach((e) => {
+      if (e.result === 'won') c.won++; else if (e.result === 'lost') c.lost++;
+      c.ct += e.ct || 0; c.st += e.st || 0; c.ro += e.ro || 0;
+      const B = e.bat;
+      if (B) {
+        c.inn++; c.r += B.r; c.b += B.b; c.f4 += B.f4; c.f6 += B.f6;
+        if (!B.out) c.no++;
+        if (B.r > c.hs || (B.r === c.hs && !B.out)) { c.hs = B.r; c.hsNo = !B.out; }
+        if (B.r >= 100) c.c100++; else if (B.r >= 50) c.c50++; else if (B.r >= 30) c.c30++;
+        if (B.out && B.r === 0) c.ducks++;
+      }
+      const W = e.bowl;
+      if (W) {
+        c.binn++; c.balls += W.balls; c.md += W.m; c.br += W.r; c.w += W.w; c.wd += W.wd; c.nb += W.nb;
+        if (!c.best || W.w > c.best.w || (W.w === c.best.w && W.r < c.best.r)) c.best = { w: W.w, r: W.r };
+        if (W.w >= 5) c.w5++; else if (W.w >= 3) c.w3++;
+      }
+    });
+    return c;
+  }
+  function entryLine(e) {
+    const p = [];
+    if (e.bat) p.push('🏏 ' + e.bat.r + (e.bat.out ? '' : '*') + ' (' + e.bat.b + ')' + (e.bat.out && e.bat.how ? ' – ' + e.bat.how : ''));
+    if (e.bowl) p.push('🎯 ' + e.bowl.w + '/' + e.bowl.r + ' (' + E.oversStr(e.bowl.balls) + ' ov)');
+    const f = [e.ct ? e.ct + ' ct' : '', e.st ? e.st + ' st' : '', e.ro ? e.ro + ' ro' : ''].filter(Boolean).join(', ');
+    if (f) p.push('🧤 ' + f);
+    return p.join(' · ') || 'Did not bat or bowl';
+  }
+  const RES_LABEL = { won: 'Won', lost: 'Lost', tied: 'Tied', nr: 'No result' };
+  const stat = (v, l) => '<div class="stat"><b>' + v + '</b><span>' + l + '</span></div>';
+
+  function profileFormHtml(P) {
+    return '<label>Your name<input id="pName" maxlength="30" value="' + esc(P.name || '') + '" placeholder="e.g. Shahid"></label>' +
+      '<div class="lbl">Batting</div>' + handSeg(P.bat) +
+      '<div class="lbl">Bowling <span class="small">(optional)</span></div>' + bowlForm(P);
+  }
+  function readProfile(el, P) {
+    const nm = el.querySelector('#pName').value.trim();
+    if (!nm) { alert('Please enter your name.'); return false; }
+    P.name = nm; P.bat = segVal(el, 'bat'); P.arm = segVal(el, 'arm');
+    const st = segVal(el, 'style'); if (st) P.style = st;
+    storeP(P); return true;
+  }
+
+  function renderPHome() {
+    const P = loadP();
+    let h = '<header class="top"><button class="back" id="pBack">←</button><div class="brand">👤 My Player Record</div></header><main class="wrap">';
+    if (!P.name) {
+      app.innerHTML = h + '<div class="card form"><h2 class="sec">Set up your player profile</h2>' +
+        '<p class="muted small">Keep your own batting and bowling record, separate from team match scoring.</p>' +
+        profileFormHtml(P) + '<button class="btn primary big" id="pSaveProf">Save profile</button></div></main>';
+      bindSegs(app);
+      app.querySelector('#pBack').onclick = () => { pv = null; render(); };
+      app.querySelector('#pSaveProf').onclick = () => { if (readProfile(app, P)) render(); };
+      return;
+    }
+    const c = careerStats(P.entries);
+    const outs = c.inn - c.no;
+    const bl = bowlLabel(P);
+    h += '<section class="scorebox"><div class="team">' + esc(P.name) + (P.bat ? ' <span class="pill">' + P.bat + '</span>' : '') + '</div>' +
+      '<div class="big">' + c.r + ' <small>runs</small> · ' + c.w + ' <small>wkts</small></div>' +
+      '<div class="meta">' + c.m + (c.m === 1 ? ' match' : ' matches') + ' · Won ' + c.won + ' · Lost ' + c.lost + '</div>' +
+      (bl ? '<div class="meta">' + esc(bl) + '</div>' : '') + '</section>' +
+      '<button class="btn primary big" id="pAdd">+ Add match performance</button>';
+    if (P.entries.length) {
+      const last5 = byDateDesc(P).slice(0, 5).filter((x) => x.e.bat);
+      h += '<section class="card"><h2 class="sec">🏏 Batting</h2><div class="stats">' +
+        stat(c.inn, 'Innings') + stat(c.r, 'Runs') + stat(c.hs < 0 ? '-' : c.hs + (c.hsNo ? '*' : ''), 'Highest') +
+        stat(outs ? f1(c.r / outs) : '-', 'Average') + stat(sr(c.r, c.b), 'Strike rate') + stat(c.no, 'Not outs') +
+        stat(c.f4, '4s') + stat(c.f6, '6s') + stat(c.c30, '30s') + stat(c.c50, '50s') + stat(c.c100, '100s') + stat(c.ducks, 'Ducks') +
+        '</div>' + (last5.length ? '<div class="lbl">Recent scores</div><div class="chips">' + last5.map((x) =>
+          '<span class="chip' + (x.e.bat.r >= 50 ? ' c6' : x.e.bat.r >= 30 ? ' c4' : x.e.bat.out && !x.e.bat.r ? ' cw' : '') + '">' +
+          x.e.bat.r + (x.e.bat.out ? '' : '*') + '</span>').join('') + '</div>' : '') + '</section>';
+      h += '<section class="card"><h2 class="sec">🎯 Bowling</h2><div class="stats">' +
+        stat(c.binn, 'Innings') + stat(E.oversStr(c.balls), 'Overs') + stat(c.w, 'Wickets') + stat(c.br, 'Runs') +
+        stat(c.best ? c.best.w + '/' + c.best.r : '-', 'Best') + stat(c.w ? f1(c.br / c.w) : '-', 'Average') +
+        stat(c.balls ? f1(E.rate(c.br, c.balls)) : '-', 'Economy') + stat(c.w ? (c.balls / c.w).toFixed(1) : '-', 'Strike rate') +
+        stat(c.md, 'Maidens') + stat(c.w3, '3W') + stat(c.w5, '5W') + stat(c.wd + '/' + c.nb, 'Wd / Nb') +
+        '</div></section>';
+      h += '<section class="card"><h2 class="sec">🧤 Fielding</h2><div class="stats s3">' +
+        stat(c.ct, 'Catches') + stat(c.st, 'Stumpings') + stat(c.ro, 'Run outs') + '</div></section>';
+    }
+    h += '<h2 class="sec">My matches</h2>';
+    if (!P.entries.length) h += '<p class="muted">No matches added yet. Tap “Add match performance” after each game.</p>';
+    byDateDesc(P).forEach(({ e, i }) => {
+      h += '<div class="card hist"><div><b>vs ' + esc(e.opp || '—') + '</b>' + (e.team ? ' <span class="muted small">for ' + esc(e.team) + '</span>' : '') +
+        (e.result ? ' <span class="tag2">' + RES_LABEL[e.result] + '</span>' : '') + infoHtml(e) +
+        '<div class="small">' + esc(entryLine(e)) + '</div>' + (e.notes ? '<div class="muted small">' + esc(e.notes) + '</div>' : '') + '</div>' +
+        '<div class="row"><button class="btn sm" data-pe="' + i + '">Edit</button><button class="btn sm ghost" data-pd="' + i + '">Delete</button></div></div>';
+    });
+    h += '<div class="row tools"><button class="btn sm" id="pShare">Share record</button><button class="btn sm" id="pProf">✎ Profile</button></div>' +
+      '<div class="row tools"><button class="btn sm ghost" id="pExp">Backup (export)</button><button class="btn sm ghost" id="pImp">Restore backup</button></div>' +
+      '<input type="file" id="pFile" accept=".json,application/json" hidden></main>';
+    app.innerHTML = h;
+    app.querySelector('#pBack').onclick = () => { pv = null; render(); };
+    app.querySelector('#pAdd').onclick = () => { pv = 'form'; pEdit = null; pPrefill = null; render(); };
+    app.querySelectorAll('[data-pe]').forEach((b) => b.onclick = () => { pv = 'form'; pEdit = +b.dataset.pe; pPrefill = null; render(); });
+    app.querySelectorAll('[data-pd]').forEach((b) => b.onclick = () => {
+      if (!confirm('Delete this match from your record?')) return;
+      P.entries.splice(+b.dataset.pd, 1); storeP(P); render();
+    });
+    app.querySelector('#pShare').onclick = () => shareP(P);
+    app.querySelector('#pProf').onclick = () => sheet('My profile', profileFormHtml(P) + '<button class="btn primary big" id="pSaveProf">Save</button>', (el) => {
+      bindSegs(el);
+      el.querySelector('#pSaveProf').onclick = () => { if (readProfile(el, P)) render(); };
+    });
+    app.querySelector('#pExp').onclick = () => {
+      const blob = new Blob([JSON.stringify(P, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = ('player-record-' + P.name).replace(/[^\w-]+/g, '_') + '.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const file = app.querySelector('#pFile');
+    app.querySelector('#pImp').onclick = () => file.click();
+    file.onchange = () => {
+      const f = file.files[0]; if (!f) return;
+      f.text().then((t) => {
+        let d; try { d = JSON.parse(t); } catch (e) { d = null; }
+        if (!d || !d.name || !Array.isArray(d.entries)) return alert('This is not a PitchPlus player record backup.');
+        if (!confirm('Replace your current record with the backup of ' + d.name + ' (' + d.entries.length + ' matches)?')) return;
+        storeP(d); render();
+      });
+    };
+  }
+
+  /* matches from "Saved matches" in which a player with my name played */
+  function matchesWithMe(P) {
+    const out = [];
+    load(LS_HIST, []).forEach((m) => {
+      const t = [0, 1].find((k) => m.teams[k].players.some((n) => sameName(n, P.name)));
+      if (t !== undefined) out.push({ m, t, n: m.teams[t].players.find((n) => sameName(n, P.name)) });
+    });
+    return out.reverse();
+  }
+  function entryFromMatch({ m, t, n }) {
+    const S = E.replay(m);
+    const e = { src: m.id, date: m.date || todayStr(), time: m.time || '', venue: m.venue || '', opp: m.teams[1 - t].name, team: m.teams[t].name,
+      overs: m.overs, bat: null, bowl: null, ct: 0, st: 0, ro: 0, notes: '' };
+    S.inns.forEach((I) => {
+      if (I.bt === t && I.bat[n]) {
+        const b = I.bat[n];
+        e.bat = { r: b.r, b: b.b, f4: b.f4, f6: b.f6, out: b.out, how: b.out ? b.how : '' };
+      }
+      if (I.bt !== t && I.bowl[n]) {
+        const w = I.bowl[n];
+        e.bowl = { balls: w.balls, m: w.maidens, r: w.r, w: w.w, wd: w.wd, nb: w.nb };
+      }
+    });
+    const f = S.field[t + '|' + n];
+    if (f) { e.ct = f.ct; e.st = f.st; e.ro = f.ro; }
+    if (S.result) e.result = S.result.winner === null ? 'tied' : S.result.winner === t ? 'won' : 'lost';
+    return e;
+  }
+
+  function renderPForm() {
+    const P = loadP();
+    const editing = pEdit !== null && P.entries[pEdit];
+    const v = pPrefill || editing || {};
+    const isNew = !editing && !pPrefill;
+    const B = v.bat || {}, W = v.bowl || {};
+    const batOn = isNew ? true : !!v.bat, bowlOn = isNew ? true : !!v.bowl;
+    const yn = (g, on) => '<div class="seg2" data-g="' + g + '">' + [['1', 'Yes'], ['0', 'No']].map(([k, l]) =>
+      '<button type="button" data-v="' + k + '" class="' + ((on ? '1' : '0') === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+    const num = (id, label, val) => '<label>' + label + '<input id="' + id + '" type="number" inputmode="numeric" min="0" value="' + (val === undefined || val === '' ? '' : val) + '" placeholder="0"></label>';
+    const how = v.bat ? (B.out ? B.how || 'out' : 'not out') : 'not out';
+    const hows = HOW_OUT.includes(how) ? HOW_OUT : HOW_OUT.concat([how]);
+    const res = v.result || '';
+    const cands = isNew ? matchesWithMe(P) : [];
+    app.innerHTML = '<header class="top"><button class="back" id="pBack">←</button><div class="brand">' + (editing ? 'Edit match' : 'Add match performance') + '</div></header>' +
+      '<main class="wrap"><div class="form">' +
+      (cands.length ? '<button class="btn" id="pFill">📥 Fill from a saved match (' + cands.length + ')</button>' : '') +
+      (pPrefill ? '<p class="muted small">Filled from the saved match – check and save.</p>' : '') +
+      '<div class="card"><h2 class="sec">Match</h2>' +
+      '<div class="grid2"><label>Against (opponent)<input id="fOpp" maxlength="30" value="' + esc(v.opp || '') + '" placeholder="e.g. Mardan XI"></label>' +
+      '<label>My team<input id="fTeam" maxlength="30" value="' + esc(v.team || '') + '" placeholder="optional"></label></div>' +
+      '<label>Place / Venue<input id="fVenue" maxlength="60" value="' + esc(v.venue || '') + '" placeholder="optional"></label>' +
+      '<div class="grid3"><label>Date<input id="fDate" type="date" value="' + esc(v.date || todayStr()) + '"></label>' +
+      num('fOvers', 'Match overs', v.overs) +
+      '<label>Result<select id="fRes"><option value="">—</option>' + Object.keys(RES_LABEL).map((k) =>
+        '<option value="' + k + '"' + (res === k ? ' selected' : '') + '>' + RES_LABEL[k] + '</option>').join('') + '</select></label></div></div>' +
+      '<div class="card"><h2 class="sec">🏏 Batting – did you bat?</h2>' + yn('didBat', batOn) +
+      '<div id="batBox"' + (batOn ? '' : ' hidden') + '><div class="grid2">' + num('bR', 'Runs', B.r) + num('bB', 'Balls faced', B.b) + '</div>' +
+      '<div class="grid2">' + num('b4', 'Fours', B.f4) + num('b6', 'Sixes', B.f6) + '</div>' +
+      '<label>How out<select id="bHow">' + hows.map((x) => '<option' + (x === how ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></label></div></div>' +
+      '<div class="card"><h2 class="sec">🎯 Bowling – did you bowl?</h2>' + yn('didBowl', bowlOn) +
+      '<div id="bowlBox"' + (bowlOn ? '' : ' hidden') + '><div class="grid2">' +
+      '<label>Overs <span class="small">(e.g. 3.2)</span><input id="wO" inputmode="decimal" value="' + (v.bowl ? E.oversStr(W.balls) : '') + '" placeholder="0"></label>' +
+      num('wM', 'Maidens', W.m) + '</div><div class="grid2">' + num('wR', 'Runs given', W.r) + num('wW', 'Wickets', W.w) + '</div>' +
+      '<div class="grid2">' + num('wWd', 'Wides', W.wd) + num('wNb', 'No-balls', W.nb) + '</div></div></div>' +
+      '<div class="card"><h2 class="sec">🧤 Fielding</h2><div class="grid3">' + num('fCt', 'Catches', v.ct) + num('fSt', 'Stumpings', v.st) + num('fRo', 'Run outs', v.ro) + '</div>' +
+      '<label>Notes<input id="fNotes" maxlength="120" value="' + esc(v.notes || '') + '" placeholder="optional"></label></div>' +
+      '<button class="btn primary big" id="pSave">Save</button></div></main>';
+    bindSegs(app);
+    const q = (s) => app.querySelector(s);
+    q('[data-g="didBat"]').addEventListener('click', () => { q('#batBox').hidden = segVal(app, 'didBat') !== '1'; });
+    q('[data-g="didBowl"]').addEventListener('click', () => { q('#bowlBox').hidden = segVal(app, 'didBowl') !== '1'; });
+    q('#pBack').onclick = () => { pv = 'home'; pEdit = null; pPrefill = null; render(); };
+    if (q('#pFill')) q('#pFill').onclick = () => sheet('Fill from a saved match', cands.map((c, k) => {
+      const done = P.entries.some((e) => e.src === c.m.id);
+      return '<button class="pick" data-c="' + k + '"><span><b>' + esc(c.m.teams[0].name) + ' vs ' + esc(c.m.teams[1].name) + '</b>' +
+        '<div class="muted small">' + esc(matchWhen(c.m).date) + ' · playing as ' + esc(c.n) + '</div></span>' +
+        '<span class="muted small">' + (done ? 'already added' : '') + '</span></button>';
+    }).join(''), (el) => el.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => { pPrefill = entryFromMatch(cands[+b.dataset.c]); render(); }));
+    q('#pSave').onclick = () => {
+      const n = (id) => Math.max(0, Math.floor(+q('#' + id).value || 0));
+      const e = { id: v.id || Date.now(), created: v.created || new Date().toISOString(), date: q('#fDate').value || todayStr(), time: v.time || '',
+        opp: q('#fOpp').value.trim(), team: q('#fTeam').value.trim(), venue: q('#fVenue').value.trim(), overs: n('fOvers') || '',
+        result: q('#fRes').value, bat: null, bowl: null, ct: n('fCt'), st: n('fSt'), ro: n('fRo'), notes: q('#fNotes').value.trim() };
+      if (v.src) e.src = v.src;
+      if (segVal(app, 'didBat') === '1') {
+        const h = q('#bHow').value;
+        e.bat = { r: n('bR'), b: n('bB'), f4: n('b4'), f6: n('b6'), out: h !== 'not out', how: h === 'not out' ? '' : h };
+        if (e.bat.f4 * 4 + e.bat.f6 * 6 > e.bat.r) return alert('Fours and sixes add up to more than your runs. Please check.');
+      }
+      if (segVal(app, 'didBowl') === '1') {
+        const o = q('#wO').value.trim() || '0';
+        if (!/^\d+(\.[0-5])?$/.test(o)) return alert('Overs should look like 4 or 3.2 (balls after the dot: 0–5).');
+        const [ov, bl] = o.split('.');
+        e.bowl = { balls: +ov * 6 + (+bl || 0), m: n('wM'), r: n('wR'), w: n('wW'), wd: n('wWd'), nb: n('wNb') };
+        if (e.bowl.w > 10) return alert('Wickets cannot be more than 10.');
+        if (!e.bowl.balls && !e.bowl.w && !e.bowl.r) e.bowl = null;
+      }
+      if (editing) P.entries[pEdit] = e; else P.entries.push(e);
+      storeP(P);
+      pv = 'home'; pEdit = null; pPrefill = null; render();
+    };
+  }
+
+  function shareP(P) {
+    const c = careerStats(P.entries), outs = c.inn - c.no;
+    let t = '🏏 ' + P.name + ' – my cricket record (PitchPlus)\n' +
+      'Matches ' + c.m + ' · Won ' + c.won + ' · Lost ' + c.lost + '\n\n' +
+      'Batting: ' + c.r + ' runs in ' + c.inn + ' inns · HS ' + (c.hs < 0 ? '-' : c.hs + (c.hsNo ? '*' : '')) +
+      ' · Avg ' + (outs ? f1(c.r / outs) : '-') + ' · SR ' + sr(c.r, c.b) + ' · 50s ' + c.c50 + ' · 100s ' + c.c100 + ' · 4s ' + c.f4 + ' · 6s ' + c.f6 + '\n' +
+      'Bowling: ' + c.w + ' wkts in ' + E.oversStr(c.balls) + ' ov · Best ' + (c.best ? c.best.w + '/' + c.best.r : '-') +
+      ' · Avg ' + (c.w ? f1(c.br / c.w) : '-') + ' · Econ ' + (c.balls ? f1(E.rate(c.br, c.balls)) : '-') + ' · 5W ' + c.w5 + '\n' +
+      'Fielding: ' + c.ct + ' catches, ' + c.st + ' stumpings, ' + c.ro + ' run outs\n';
+    const recent = byDateDesc(P).slice(0, 3);
+    if (recent.length) t += '\nLast matches:\n' + recent.map(({ e }) => '• vs ' + (e.opp || '—') + ' (' + matchWhen(e).date + '): ' + entryLine(e)).join('\n') + '\n';
+    if (navigator.share) navigator.share({ text: t }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => alert('Record copied.'), () => prompt('Copy:', t));
+    else prompt('Copy:', t);
   }
 
   /* ---------- boot ---------- */
