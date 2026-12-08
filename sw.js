@@ -3,11 +3,11 @@
  * When you change ANY file, increase VERSION (and APP_VERSION in app.js).
  * Users then see an "update available" bar inside the app.
  */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = 'pitchplus-' + VERSION;
 const ASSETS = [
   './', './index.html', './style.css', './engine.js', './app.js', './manifest.json',
-  './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'
+  './changelog.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('message', (e) => {
   if (e.data === 'SKIP_WAITING') self.skipWaiting();
-  if (e.data === 'GET_VERSION' && e.source) e.source.postMessage({ version: VERSION });
+  if (e.data === 'GET_VERSION' && e.ports && e.ports[0]) e.ports[0].postMessage({ version: VERSION, cache: CACHE });
 });
 
 self.addEventListener('activate', (e) => {

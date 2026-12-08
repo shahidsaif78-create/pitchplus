@@ -72,6 +72,7 @@ python3 -m http.server 8000
 ├── app.js          # user interface & storage
 ├── sw.js           # service worker (offline cache)
 ├── manifest.json   # PWA manifest
+├── changelog.json  # release notes shown in the app (What's new)
 └── icons/          # app icons
 ```
 
@@ -87,8 +88,8 @@ const state = E.replay(match);
 console.log(E.status(match, state), E.momTable(match, state)[0]);
 ```
 
-> **Releasing an update:** after changing any file, increase `VERSION` in `sw.js` and `APP_VERSION` in `app.js` (e.g. `1.2.0` → `1.3.0`).
-> Installed apps check for updates on open and show a yellow **"New update available"** bar; tapping **Update** reloads the new version without losing saved matches.
+> **Releasing an update:** after changing any file, increase `VERSION` in `sw.js` and `APP_VERSION` in `app.js` (e.g. `1.3.0` → `1.4.0`) and add an entry at the top of `changelog.json`.
+> Installed apps check for updates on open and show a yellow **"Update available"** bar with a **What's new** button; tapping **Update** reloads the new version without losing saved matches, and a *What's new* popup lists the changes.
 
 ## License
 

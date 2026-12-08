@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.2.0';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.3.0';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -59,7 +59,7 @@
   /* ---------- home ---------- */
   function renderHome() {
     const hist = load(LS_HIST, []);
-    let h = '<header class="top"><div class="brand">🏏 PitchPlus</div><span class="ver">v' + APP_VERSION + '</span></header>' +
+    let h = '<header class="top"><div class="brand">🏏 PitchPlus</div><button class="ver lnk2" id="verBtn">v' + APP_VERSION + ' · What\'s new</button></header>' +
       '<main class="wrap"><button class="btn primary big" id="newM">+ New Match</button>';
     h += '<h2 class="sec">Saved matches</h2>';
     if (!hist.length) h += '<p class="muted">No saved matches yet.</p>';
@@ -75,6 +75,7 @@
     h += '</main>';
     app.innerHTML = h;
     app.querySelector('#newM').onclick = () => { draft = true; render(); };
+    app.querySelector('#verBtn').onclick = () => showChangelog();
     app.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
       const m = hist[+b.dataset.view], S = E.replay(m);
       sheet(m.teams[0].name + ' vs ' + m.teams[1].name,
@@ -173,10 +174,12 @@
       '<button class="btn" id="mShare">Share summary</button>' +
       '<button class="btn" id="mExport">Export match (JSON)</button>' +
       '<button class="btn" id="mEnd">End current innings</button>' +
+      '<button class="btn" id="mNew">✨ What\'s new</button>' +
       '<button class="btn danger" id="mAbandon">Abandon match</button>' +
       '<p class="muted small center">PitchPlus v' + APP_VERSION + '</p>',
       (el) => {
         el.querySelector('#mNames').onclick = () => renameSheet();
+        el.querySelector('#mNew').onclick = () => showChangelog();
         el.querySelector('#mShare').onclick = () => share(M, S);
         el.querySelector('#mExport').onclick = () => exportJson(M);
         el.querySelector('#mEnd').onclick = () => { if (confirm('End this innings now?')) push({ t: 'endInnings' }); };
@@ -468,18 +471,67 @@
   /* ---------- boot ---------- */
   /* ---------- updates: show a bar when a new version is on GitHub ---------- */
   let userUpdate = false;
-  function showUpdateBar(worker) {
+  const LS_SEEN = 'ocs.seenVersion';
+  const vcmp = (a, b) => {
+    const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); }
+    return 0;
+  };
+  async function getChangelog(cacheName) {
+    try {
+      let res = null;
+      if (cacheName && window.caches) res = await (await caches.open(cacheName)).match('./changelog.json');
+      if (!res) res = await fetch('./changelog.json');
+      return await res.json();
+    } catch (e) { return []; }
+  }
+  function notesHtml(list) {
+    if (!list.length) return '<p class="muted">Bug fixes and improvements.</p>';
+    return list.map((v) => '<div class="cl"><div class="cl-v">v' + esc(v.version) +
+      ' <span class="muted small">' + esc(v.date || '') + '</span></div><ul>' +
+      v.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul></div>').join('');
+  }
+  function askWorker(w) {
+    return new Promise((res) => {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = (e) => res(e.data || {});
+      w.postMessage('GET_VERSION', [ch.port2]);
+      setTimeout(() => res({}), 2000);
+    });
+  }
+  async function showUpdateBar(worker) {
     if (document.getElementById('updBar')) return;
+    const info = await askWorker(worker);
     const bar = document.createElement('div');
     bar.id = 'updBar';
     bar.className = 'upd';
-    bar.innerHTML = '<span class="dot"></span><span>New update available</span><button id="updNow">Update</button>';
+    bar.innerHTML = '<span class="dot"></span><span>Update' + (info.version ? ' v' + esc(info.version) : '') +
+      ' available</span><button class="lnk" id="updNew">What\'s new</button><button id="updNow">Update</button>';
     document.body.prepend(bar);
+    bar.querySelector('#updNew').onclick = async () => {
+      const list = (await getChangelog(info.cache)).filter((v) => vcmp(v.version, APP_VERSION) > 0);
+      sheet('What\'s new' + (info.version ? ' in v' + info.version : ''), notesHtml(list) +
+        '<button class="btn primary big" id="updGo">Update now</button>',
+        (el) => { el.querySelector('#updGo').onclick = () => bar.querySelector('#updNow').click(); });
+    };
     bar.querySelector('#updNow').onclick = () => {
       bar.querySelector('#updNow').textContent = 'Updating…';
       userUpdate = true;
       worker.postMessage('SKIP_WAITING');
     };
+  }
+  /* after an update: show what changed since the version the user had */
+  async function showWhatsNewOnce() {
+    const seen = load(LS_SEEN, null);
+    if (seen === APP_VERSION) return;
+    store(LS_SEEN, APP_VERSION);
+    const all = await getChangelog();
+    const list = all.filter((v) => vcmp(v.version, APP_VERSION) <= 0 && (!seen || vcmp(v.version, seen) > 0));
+    if (!list.length) return;
+    sheet('✨ Updated to v' + APP_VERSION, notesHtml(list) + '<button class="btn primary big" data-close>OK</button>');
+  }
+  function showChangelog() {
+    getChangelog().then((all) => sheet('What\'s new', notesHtml(all)));
   }
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
@@ -505,4 +557,5 @@
     });
   }
   render();
+  showWhatsNewOnce();
 })();
