@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.3.0';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.4.0';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -18,6 +18,36 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const f1 = (n) => n.toFixed(2);
   const sr = (r, b) => (b ? (r / b * 100).toFixed(1) : '-');
+  const ovs = (n) => n + (n === 1 ? ' over' : ' overs');
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+  const nowStr = () => { const d = new Date(); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+
+  /* date / day / time / place of a match */
+  function matchWhen(m) {
+    let d;
+    if (m.date) { const [y, mo, da] = m.date.split('-').map(Number); d = new Date(y, mo - 1, da); }
+    else d = new Date(m.created);
+    const day = d.toLocaleDateString('en-GB', { weekday: 'long' });
+    const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    let time = '';
+    const t = m.time || (!m.date && m.created ? pad2(new Date(m.created).getHours()) + ':' + pad2(new Date(m.created).getMinutes()) : '');
+    if (t) {
+      const [h, mi] = t.split(':').map(Number);
+      time = ((h % 12) || 12) + ':' + pad2(mi) + (h < 12 ? ' AM' : ' PM');
+    }
+    return { day, date, time, place: m.venue || '' };
+  }
+  function infoHtml(m) {
+    const w = matchWhen(m);
+    return '<div class="info"><span>📅 ' + esc(w.day) + ', ' + esc(w.date) + '</span>' +
+      (w.time ? '<span>🕒 ' + esc(w.time) + '</span>' : '') +
+      (w.place ? '<span>📍 ' + esc(w.place) + '</span>' : '') + '</div>';
+  }
+  function infoText(m) {
+    const w = matchWhen(m);
+    return '📅 ' + w.day + ', ' + w.date + (w.time ? ' · 🕒 ' + w.time : '') + (w.place ? '\n📍 ' + w.place : '');
+  }
 
   function push(ev) { M.events.push(ev); save(); render(); }
   function undo() {
@@ -67,7 +97,7 @@
       const realIdx = hist.length - 1 - i;
       const S = E.replay(m);
       h += '<div class="card hist"><div><b>' + esc(m.teams[0].name) + ' vs ' + esc(m.teams[1].name) + '</b>' +
-        '<div class="muted small">' + esc(new Date(m.created).toLocaleString()) + ' · ' + m.overs + ' overs</div>' +
+        infoHtml(m) + '<div class="muted small">' + ovs(m.overs) + '</div>' +
         '<div class="small">' + esc(S.result ? S.result.text : 'Incomplete') + '</div></div>' +
         '<div class="row"><button class="btn sm" data-view="' + realIdx + '">View</button>' +
         '<button class="btn sm ghost" data-del="' + realIdx + '">Delete</button></div></div>';
@@ -79,7 +109,7 @@
     app.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => {
       const m = hist[+b.dataset.view], S = E.replay(m);
       sheet(m.teams[0].name + ' vs ' + m.teams[1].name,
-        '<div class="result-banner">' + esc(E.status(m, S)) + '</div>' + momHtml(m, S, 3) + scorecardHtml(m, S) +
+        infoHtml(m) + '<div class="result-banner">' + esc(E.status(m, S)) + '</div>' + momHtml(m, S, 3) + scorecardHtml(m, S) +
         '<button class="btn" id="shareH">Share summary</button>',
         (el) => { el.querySelector('#shareH').onclick = () => share(m, S); });
     });
@@ -101,6 +131,9 @@
       '<label>Max overs / bowler<input name="maxo" type="number" min="1" max="50" placeholder="auto"></label></div>' +
       '<label>Team A players <span class="muted">(one name per line — blank = auto)</span><textarea name="pa" rows="5"></textarea></label>' +
       '<label>Team B players <span class="muted">(one name per line — blank = auto)</span><textarea name="pb" rows="5"></textarea></label>' +
+      '<label>Place / Venue<input name="venue" maxlength="60" placeholder="e.g. Govt High School Ground, Peshawar"></label>' +
+      '<div class="grid2"><label>Date<input name="date" type="date" value="' + todayStr() + '" required></label>' +
+      '<label>Time<input name="time" type="time" value="' + nowStr() + '"></label></div>' +
       '<div class="grid2"><label>Toss won by<select name="tw"><option value="0">Team A</option><option value="1">Team B</option></select></label>' +
       '<label>Elected to<select name="tc"><option value="bat">Bat</option><option value="bowl">Bowl</option></select></label></div>' +
       '<button class="btn primary big" type="submit">Start Match</button></form></main>';
@@ -136,6 +169,7 @@
         id: Date.now(), created: new Date().toISOString(),
         teams: [{ name: names[0], players: mkPlayers(f.pa.value, names[0]) },
                 { name: names[1], players: mkPlayers(f.pb.value, names[1]) }],
+        venue: f.venue.value.trim(), date: f.date.value || todayStr(), time: f.time.value || '',
         overs, playersPerSide: pps,
         maxOversPerBowler: +f.maxo.value || Math.max(1, Math.ceil(overs / 5)),
         toss: { winner: tw, choice: tc },
@@ -154,7 +188,7 @@
       const left = M.overs * 6 - I.balls;
       meta += ' · Target ' + S.target + ' · RRR ' + (left ? f1((S.target - I.runs) * 6 / left) : '-');
     } else {
-      meta += ' · ' + M.overs + ' overs';
+      meta += ' · ' + ovs(M.overs);
     }
     meta += ' · P\'ship ' + I.partnership.r + '(' + I.partnership.b + ')';
     return '<section class="scorebox"><div class="team">' + esc(team) + (idx === 1 ? ' <span class="pill">2nd inns</span>' : '') + '</div>' +
@@ -164,13 +198,15 @@
       '</section>';
   }
   function topBar(title) {
-    return '<header class="top"><div class="brand">' + esc(title) + '</div><button class="icon" id="more">⋯</button></header>';
+    return '<header class="top"><div class="brand">' + esc(title) + '</div><button class="icon" id="more">⋯</button></header>' +
+      (M ? infoHtml(M) : '');
   }
   function bindMore(S) {
     const b = app.querySelector('#more');
     if (!b) return;
     b.onclick = () => sheet('Menu',
       '<button class="btn" id="mNames">✎ Edit player names</button>' +
+      '<button class="btn" id="mInfo">📍 Date, time & place</button>' +
       '<button class="btn" id="mShare">Share summary</button>' +
       '<button class="btn" id="mExport">Export match (JSON)</button>' +
       '<button class="btn" id="mEnd">End current innings</button>' +
@@ -179,6 +215,7 @@
       '<p class="muted small center">PitchPlus v' + APP_VERSION + '</p>',
       (el) => {
         el.querySelector('#mNames').onclick = () => renameSheet();
+        el.querySelector('#mInfo').onclick = () => infoSheet();
         el.querySelector('#mNew').onclick = () => showChangelog();
         el.querySelector('#mShare').onclick = () => share(M, S);
         el.querySelector('#mExport').onclick = () => exportJson(M);
@@ -346,6 +383,23 @@
       (el) => el.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => push({ t: 'bowler', p: b.dataset.p })));
   }
 
+  /* ---------- edit date / time / place ---------- */
+  function infoSheet() {
+    sheet('Date, time & place',
+      '<label>Place / Venue<input id="iv" maxlength="60" value="' + esc(M.venue || '') + '"></label>' +
+      '<div class="grid2"><label>Date<input id="id" type="date" value="' + esc(M.date || todayStr()) + '"></label>' +
+      '<label>Time<input id="it" type="time" value="' + esc(M.time || '') + '"></label></div>' +
+      '<button class="btn primary big" id="iSave">Save</button>',
+      (el) => {
+        el.querySelector('#iSave').onclick = () => {
+          M.venue = el.querySelector('#iv').value.trim();
+          M.date = el.querySelector('#id').value || M.date || todayStr();
+          M.time = el.querySelector('#it').value;
+          save(); render();
+        };
+      });
+  }
+
   /* ---------- rename players (works mid-match, keeps all stats) ---------- */
   function renameSheet() {
     let h = '<p class="muted small">Change any name – all scores, wickets and catches move to the new name.</p>';
@@ -446,7 +500,7 @@
 
   /* ---------- share / export ---------- */
   function summary(m, S) {
-    let t = '🏏 ' + m.teams[0].name + ' vs ' + m.teams[1].name + ' (' + m.overs + ' overs)\n';
+    let t = '🏏 ' + m.teams[0].name + ' vs ' + m.teams[1].name + ' (' + ovs(m.overs) + ')\n' + infoText(m) + '\n\n';
     S.inns.forEach((I) => { if (I.started) t += m.teams[I.bt].name + ' ' + I.runs + '/' + I.wkts + ' (' + E.oversStr(I.balls) + ')\n'; });
     t += E.status(m, S) + '\n';
     const top = E.momTable(m, S)[0];
