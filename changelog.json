@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.4.2",
+    "date": "2026-12-08",
+    "notes": [
+      "Tap a batter or bowler name on the scoring screen (✎) to change it directly",
+      "✎ Names list now shows the bowling team first and marks who is batting and bowling now"
+    ]
+  },
+  {
     "version": "1.4.1",
     "date": "2026-12-08",
     "notes": [

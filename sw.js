@@ -3,7 +3,7 @@
  * When you change ANY file, increase VERSION (and APP_VERSION in app.js).
  * Users then see an "update available" bar inside the app.
  */
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const CACHE = 'pitchplus-' + VERSION;
 const ASSETS = [
   './', './index.html', './style.css', './engine.js', './app.js', './manifest.json',
