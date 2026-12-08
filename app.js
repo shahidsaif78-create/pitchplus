@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.5.0';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.6.0';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -226,6 +226,74 @@
   function undoBtn() { return M.events.length ? '<button class="btn ghost" id="undo">↶ Undo</button>' : ''; }
   function bindUndo() { const u = app.querySelector('#undo'); if (u) u.onclick = undo; }
 
+  /* ---------- player profiles: batting hand, bowling arm & type ---------- */
+  const BOWL_TYPES = [['F', 'Fast'], ['FM', 'Fast-medium'], ['MF', 'Medium-fast'], ['M', 'Medium'], ['OB', 'Off-spin'], ['LB', 'Leg-spin']];
+  function profOf(m, team, name) {
+    return (m.profiles && m.profiles[team] && m.profiles[team][name]) || {};
+  }
+  function setProf(team, name, data) {
+    if (!M.profiles) M.profiles = [{}, {}];
+    M.profiles[team][name] = Object.assign({}, M.profiles[team][name], data);
+  }
+  function bowlLabel(p) {
+    if (!p.style) return '';
+    const L = p.arm === 'L';
+    if (p.style === 'OB') return L ? 'Left-arm orthodox spin' : 'Right-arm off-spin';
+    if (p.style === 'LB') return L ? 'Left-arm wrist-spin' : 'Right-arm leg-spin';
+    const t = BOWL_TYPES.find((x) => x[0] === p.style);
+    return (L ? 'Left' : 'Right') + '-arm ' + (t ? t[1].toLowerCase() : '');
+  }
+  function bowlShort(p) {
+    if (!p.style) return '';
+    const L = p.arm === 'L';
+    if (p.style === 'OB') return L ? 'SLA' : 'OB';
+    if (p.style === 'LB') return L ? 'SLW' : 'LB';
+    return (L ? 'L' : 'R') + p.style;
+  }
+  const handTag = (m, team, n) => { const h = profOf(m, team, n).bat; return h ? ' <span class="hand">' + h + '</span>' : ''; };
+  const bowlTag = (m, team, n) => { const b = bowlShort(profOf(m, team, n)); return b ? ' <span class="hand bw">' + b + '</span>' : ''; };
+
+  /* form pieces (used in pop-ups) */
+  function handSeg(cur) {
+    return '<div class="seg2" data-g="bat">' + ['RHB', 'LHB'].map((h) =>
+      '<button type="button" data-v="' + h + '" class="' + ((cur || 'RHB') === h ? 'on' : '') + '">' + (h === 'RHB' ? 'Right-hand bat (RHB)' : 'Left-hand bat (LHB)') + '</button>').join('') + '</div>';
+  }
+  function bowlForm(p) {
+    return '<div class="seg2" data-g="arm">' + [['R', 'Right-arm'], ['L', 'Left-arm']].map(([v, l]) =>
+      '<button type="button" data-v="' + v + '" class="' + ((p.arm || 'R') === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>' +
+      '<div class="seg3" data-g="style">' + BOWL_TYPES.map(([v, l]) =>
+      '<button type="button" data-v="' + v + '" class="' + (p.style === v ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+  }
+  function bindSegs(el) {
+    el.querySelectorAll('[data-g]').forEach((g) => g.querySelectorAll('button').forEach((b) => b.onclick = () => {
+      g.querySelectorAll('button').forEach((o) => o.classList.toggle('on', o === b));
+    }));
+  }
+  const segVal = (el, g) => { const b = el.querySelector('[data-g="' + g + '"] .on'); return b ? b.dataset.v : null; };
+
+  /* ask batting hand the first time a batter comes in */
+  function chooseBatter(team, name, ev) {
+    if (profOf(M, team, name).bat) return push(ev);
+    sheet(name + ' – batting hand', handSeg('RHB') + '<button class="btn primary big" id="hOk">Send in</button>', (el) => {
+      bindSegs(el);
+      el.querySelector('#hOk').onclick = () => { setProf(team, name, { bat: segVal(el, 'bat') }); push(ev); };
+    });
+  }
+  /* ask arm & bowling type the first time a bowler bowls */
+  function chooseBowler(team, name) {
+    if (profOf(M, team, name).style) return push({ t: 'bowler', p: name });
+    sheet(name + ' – bowling style', bowlForm(profOf(M, team, name)) +
+      '<button class="btn primary big" id="bOk">Start bowling</button>', (el) => {
+      bindSegs(el);
+      el.querySelector('#bOk').onclick = () => {
+        const style = segVal(el, 'style');
+        if (!style) return alert('Please choose the bowling type.');
+        setProf(team, name, { arm: segVal(el, 'arm'), style });
+        push({ t: 'bowler', p: name });
+      };
+    });
+  }
+
   /* ---------- selections ---------- */
   // In the 2nd innings, list the players a team already used in the 1st innings first
   // (its bowlers/fielders now bat, its batters now bowl).
@@ -253,12 +321,22 @@
     app.innerHTML = topBar(M.teams[0].name + ' vs ' + M.teams[1].name) + '<main class="wrap">' +
       (idx === 1 ? scoreHead(S, I, idx) : '<section class="scorebox"><div class="status">' + esc(E.status(M, S)) + '</div></section>') +
       '<div class="card"><h2 class="sec">' + esc(M.teams[I.bt].name) + ' – opening batters</h2>' +
-      '<label>Striker<select id="s">' + opts(0) + '</select></label>' +
-      '<label>Non-striker<select id="ns">' + opts(1) + '</select></label>' +
+      '<label>Striker<select id="s">' + opts(0) + '</select></label><div id="sh"></div>' +
+      '<label>Non-striker<select id="ns">' + opts(1) + '</select></label><div id="nsh"></div>' +
       '<button class="btn primary big" id="go">Continue</button></div>' + undoBtn() + '</main>';
+    const showHand = (sel, box) => {
+      const b = app.querySelector(box);
+      b.innerHTML = handSeg(profOf(M, I.bt, app.querySelector(sel).value).bat);
+      bindSegs(b);
+    };
+    app.querySelector('#s').onchange = () => showHand('#s', '#sh');
+    app.querySelector('#ns').onchange = () => showHand('#ns', '#nsh');
+    showHand('#s', '#sh'); showHand('#ns', '#nsh');
     app.querySelector('#go').onclick = () => {
       const s = app.querySelector('#s').value, ns = app.querySelector('#ns').value;
       if (s === ns) return alert('Striker and non-striker must be different.');
+      setProf(I.bt, s, { bat: segVal(app.querySelector('#sh'), 'bat') });
+      setProf(I.bt, ns, { bat: segVal(app.querySelector('#nsh'), 'bat') });
       push({ t: 'openers', s, ns });
     };
     bindUndo(); bindMore(S);
@@ -275,11 +353,12 @@
       const prev = p === I.lastBowler;
       const fig = w ? E.oversStr(w.balls) + '-' + w.maidens + '-' + w.r + '-' + w.w : '';
       list += '<button class="pick" data-p="' + esc(p) + '"' + (done || prev ? ' disabled' : '') + '>' +
-        '<span>' + esc(p) + usedTag(uf.used, p) + '</span><span class="muted small">' + (prev ? 'bowled last over' : done ? 'quota done' : fig) + '</span></button>';
+        '<span>' + esc(p) + usedTag(uf.used, p) + (bowlLabel(profOf(M, ft, p)) ? '<div class="muted small">' + esc(bowlLabel(profOf(M, ft, p))) + '</div>' : '') +
+        '</span><span class="muted small">' + (prev ? 'bowled last over' : done ? 'quota done' : fig) + '</span></button>';
     });
     app.innerHTML = topBar(M.teams[0].name + ' vs ' + M.teams[1].name) + '<main class="wrap">' + scoreHead(S, I, idx) +
       '<div class="card"><h2 class="sec">Select bowler – over ' + (Math.floor(I.balls / 6) + 1) + '</h2>' + list + '</div>' + undoBtn() + '</main>';
-    app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => push({ t: 'bowler', p: b.dataset.p }));
+    app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => chooseBowler(ft, b.dataset.p));
     bindUndo(); bindMore(S);
   }
 
@@ -288,13 +367,13 @@
     const uf = usedFirst(S, I.bt);
     const avail = uf.list.filter((p) => !I.batOrder.includes(p));
     const last = I.fow[I.fow.length - 1];
-    let list = avail.map((p) => '<button class="pick" data-p="' + esc(p) + '"><span>' + esc(p) + usedTag(uf.used, p) + '</span></button>').join('');
+    let list = avail.map((p) => '<button class="pick" data-p="' + esc(p) + '"><span>' + esc(p) + handTag(M, I.bt, p) + usedTag(uf.used, p) + '</span></button>').join('');
     if (!avail.length) list = '<p class="muted">No batters left.</p><button class="btn" id="endI">End innings</button>';
     app.innerHTML = topBar(M.teams[0].name + ' vs ' + M.teams[1].name) + '<main class="wrap">' + scoreHead(S, I, idx) +
       (last ? '<div class="card wk">Wicket! <b>' + esc(last.name) + '</b> ' + esc(I.bat[last.name].how) + ' – ' +
         I.bat[last.name].r + '(' + I.bat[last.name].b + ')</div>' : '') +
       '<div class="card"><h2 class="sec">Next batter</h2>' + list + '</div>' + undoBtn() + '</main>';
-    app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => push({ t: 'newBatter', p: b.dataset.p }));
+    app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => chooseBatter(I.bt, b.dataset.p, { t: 'newBatter', p: b.dataset.p }));
     const e = app.querySelector('#endI'); if (e) e.onclick = () => push({ t: 'endInnings' });
     bindUndo(); bindMore(S);
   }
@@ -305,14 +384,14 @@
     if (tab === 'live') {
       const row = (n, star) => {
         const b = I.bat[n];
-        return '<tr><td><button class="nmbtn" data-rt="' + I.bt + '" data-rn="' + esc(n) + '">' + esc(n) + ' <span class="pen">✎</span></button>' + (star ? ' <b class="star">*</b>' : '') + '</td><td><b>' + b.r + '</b></td><td>' + b.b +
+        return '<tr><td><button class="nmbtn" data-rt="' + I.bt + '" data-rn="' + esc(n) + '">' + esc(n) + ' <span class="pen">✎</span></button>' + (star ? ' <b class="star">*</b>' : '') + handTag(M, I.bt, n) + '</td><td><b>' + b.r + '</b></td><td>' + b.b +
           '</td><td>' + b.f4 + '</td><td>' + b.f6 + '</td><td>' + sr(b.r, b.b) + '</td></tr>';
       };
       const w = I.bowl[I.bowler];
       const chips = I.thisOver.map((c) => '<span class="chip ' + (c.w ? 'cw' : c.r === 4 ? 'c4' : c.r === 6 ? 'c6' : c.x ? 'cx' : '') + '">' + esc(c.label) + '</span>').join('') || '<span class="muted small">New over</span>';
       body = '<section class="card tight"><table class="t"><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>' +
         row(I.striker, true) + row(I.nonStriker, false) + '</tbody></table>' +
-        '<table class="t"><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody><tr><td><button class="nmbtn" data-rt="' + (1 - I.bt) + '" data-rn="' + esc(I.bowler) + '">' + esc(I.bowler) + ' <span class="pen">✎</span></button>' +
+        '<table class="t"><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody><tr><td><button class="nmbtn" data-rt="' + (1 - I.bt) + '" data-rn="' + esc(I.bowler) + '">' + esc(I.bowler) + ' <span class="pen">✎</span></button>' + bowlTag(M, 1 - I.bt, I.bowler) +
         '</td><td>' + E.oversStr(w.balls) + '</td><td>' + w.maidens + '</td><td>' + w.r + '</td><td><b>' + w.w + '</b></td><td>' + f1(E.rate(w.r, w.balls)) + '</td></tr></tbody></table></section>' +
         '<section class="over"><span class="muted small">This over</span><div class="chips">' + chips + '</div></section>' +
         '<section class="pad">' +
@@ -394,12 +473,12 @@
       const w = I.bowl[p];
       const off = p === I.bowler || p === I.lastBowler || (w && w.balls >= max);
       const note = p === I.bowler ? 'bowling now' : p === I.lastBowler ? 'bowled last over' : (w && w.balls >= max) ? 'quota done' : '';
-      return '<button class="pick" data-p="' + esc(p) + '"' + (off ? ' disabled' : '') + '><span>' + esc(p) +
+      return '<button class="pick" data-p="' + esc(p) + '"' + (off ? ' disabled' : '') + '><span>' + esc(p) + bowlTag(M, 1 - I.bt, p) +
         '</span><span class="muted small">' + note + '</span></button>';
     }).join('');
     sheet('Change bowler (rest of this over)',
       '<p class="muted small">Use this if the bowler gets injured or leaves mid-over. To fix a wrong selection before any ball, Undo is also fine.</p>' + list,
-      (el) => el.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => push({ t: 'bowler', p: b.dataset.p })));
+      (el) => el.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => chooseBowler(1 - I.bt, b.dataset.p)));
   }
 
   /* ---------- edit date / time / place ---------- */
@@ -434,20 +513,31 @@
       if (e.t === 'bowler') e.p = ren(ft, e.p);
       if (e.t === 'ball' && e.w && e.w.f) e.w.f = ren(ft, e.w.f);
     });
+    if (M.profiles) for (let t = 0; t < 2; t++) {
+      const old = M.profiles[t] || {}, nu = {};
+      Object.keys(old).forEach((n) => { nu[ren(t, n)] = old[n]; });
+      M.profiles[t] = nu;
+    }
     M.teams[0].players = next[0];
     M.teams[1].players = next[1];
   }
   function quickRename(team, oldName) {
-    sheet('Change name',
+    const pf = profOf(M, team, oldName);
+    sheet('Edit player',
       '<label>' + esc(M.teams[team].name) + ' player<input id="qn" maxlength="30" value="' + esc(oldName) + '"></label>' +
+      '<div class="lbl">Batting</div>' + handSeg(pf.bat) +
+      '<div class="lbl">Bowling</div>' + bowlForm(pf) +
       '<button class="btn primary big" id="qSave">Save</button>',
       (el) => {
+        bindSegs(el);
         const inp = el.querySelector('#qn');
-        inp.focus(); inp.select();
         el.querySelector('#qSave').onclick = () => {
           const nn = inp.value.trim();
           if (!nn) return alert('Name cannot be empty.');
-          if (nn === oldName) return closeSheet();
+          const upd = { bat: segVal(el, 'bat'), arm: segVal(el, 'arm') };
+          const st = segVal(el, 'style'); if (st) upd.style = st;
+          setProf(team, oldName, upd);
+          if (nn === oldName) { save(); return render(); }
           if (M.teams[team].players.includes(nn)) return alert(M.teams[team].name + ' already has a player named ' + nn + '.');
           const next = [[...M.teams[0].players], [...M.teams[1].players]];
           next[team][next[team].indexOf(oldName)] = nn;
@@ -499,7 +589,7 @@
       I.batOrder.forEach((n) => {
         const b = I.bat[n];
         const st = b.out ? b.how : (n === I.striker || n === I.nonStriker) && !I.complete ? 'batting' : 'not out';
-        h += '<tr><td>' + esc(n) + '<div class="muted small">' + esc(st) + '</div></td><td><b>' + b.r + '</b></td><td>' + b.b + '</td><td>' + b.f4 + '</td><td>' + b.f6 + '</td><td>' + sr(b.r, b.b) + '</td></tr>';
+        h += '<tr><td>' + esc(n) + handTag(m, I.bt, n) + '<div class="muted small">' + esc(st) + '</div></td><td><b>' + b.r + '</b></td><td>' + b.b + '</td><td>' + b.f4 + '</td><td>' + b.f6 + '</td><td>' + sr(b.r, b.b) + '</td></tr>';
       });
       h += '</tbody></table><div class="small">Extras ' + exT + ' (wd ' + ex.wd + ', nb ' + ex.nb + ', b ' + ex.b + ', lb ' + ex.lb + ')</div>';
       const ytb = m.teams[I.bt].players.filter((p) => !I.batOrder.includes(p));
@@ -508,7 +598,9 @@
       h += '<table class="t"><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>';
       I.bowlOrder.forEach((n) => {
         const w = I.bowl[n];
-        h += '<tr><td>' + esc(n) + (w.wd || w.nb ? '<div class="muted small">wd ' + w.wd + ', nb ' + w.nb + '</div>' : '') + '</td><td>' + E.oversStr(w.balls) + '</td><td>' + w.maidens + '</td><td>' + w.r + '</td><td><b>' + w.w + '</b></td><td>' + f1(E.rate(w.r, w.balls)) + '</td></tr>';
+        const bl = bowlLabel(profOf(m, 1 - I.bt, n));
+        const sub = [bl, w.wd || w.nb ? 'wd ' + w.wd + ', nb ' + w.nb : ''].filter(Boolean).join(' · ');
+        h += '<tr><td>' + esc(n) + (sub ? '<div class="muted small">' + esc(sub) + '</div>' : '') + '</td><td>' + E.oversStr(w.balls) + '</td><td>' + w.maidens + '</td><td>' + w.r + '</td><td><b>' + w.w + '</b></td><td>' + f1(E.rate(w.r, w.balls)) + '</td></tr>';
       });
       h += '</tbody></table></section>';
     });

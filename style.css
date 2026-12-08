@@ -125,3 +125,11 @@ body { background: var(--bg); }
 .card, .tabs, .top, .info, .sheet, .pick, .key, .btn:not(.primary):not(.danger) { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .tag2 { font-size: 10.5px; background: rgba(47,191,113,.2); color: var(--accent); padding: 1px 7px; border-radius: 99px; margin-left: 6px; font-weight: 700; }
+.hand { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .3px; padding: 1px 6px; border-radius: 6px; background: rgba(47,128,237,.25); color: #8fbaff; vertical-align: middle; margin-left: 4px; }
+.hand.bw { background: rgba(242,169,59,.22); color: var(--extra); }
+.lbl { font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+.seg2, .seg3 { display: grid; gap: 6px; margin: 6px 0; }
+.seg2 { grid-template-columns: 1fr 1fr; }
+.seg3 { grid-template-columns: repeat(3, 1fr); }
+.seg2 button, .seg3 button { padding: 10px 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; font-size: 13px; font-weight: 600; }
+.seg2 button.on, .seg3 button.on { background: var(--accent); border-color: var(--accent); color: #06140c; }

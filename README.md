@@ -10,6 +10,7 @@ It is a Progressive Web App (PWA): open it once and you can install it on your p
 - **Match setup**: team names, place/venue, date, day and time, overs, players per side (2–11), player names, toss and decision
 - **Ball-by-ball scoring**: 0, 1, 2, 3, 4, 6, Wide, No-ball, Bye, Leg-bye
 - **Wickets**: bowled, caught, LBW, run out (striker or non-striker, with runs completed), stumped, hit wicket, with fielder credit
+- **Player styles**: batters as RHB/LHB; bowlers as right/left-arm and fast, fast-medium, medium-fast, medium, off-spin or leg-spin (left-arm spin shows as orthodox / wrist-spin). Asked the first time a player bats or bowls, editable by tapping the name
 - **Automatic strike rotation** after odd runs and at the end of each over
 - **Bowler rules**: the same bowler can't bowl two overs in a row, and there is a max-overs-per-bowler limit
 - **Live match status**:
