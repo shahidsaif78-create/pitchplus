@@ -1,12 +1,25 @@
-/* Service worker: caches the app so it works fully offline. Bump CACHE when you change files. */
-const CACHE = 'ocs-v2';
+/*
+ * Service worker: caches the app so it works fully offline.
+ * When you change ANY file, increase VERSION (and APP_VERSION in app.js).
+ * Users then see an "update available" bar inside the app.
+ */
+const VERSION = '1.2.0';
+const CACHE = 'pitchplus-' + VERSION;
 const ASSETS = [
   './', './index.html', './style.css', './engine.js', './app.js', './manifest.json',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // always fetch fresh copies from the network, not the browser's HTTP cache
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
+  // first install activates straight away; later versions wait for the user to tap "Update"
+  if (!self.registration.active) self.skipWaiting();
+});
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data === 'GET_VERSION' && e.source) e.source.postMessage({ version: VERSION });
 });
 
 self.addEventListener('activate', (e) => {

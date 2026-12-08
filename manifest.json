@@ -1,6 +1,6 @@
 {
-  "name": "Offline Cricket Scorer",
-  "short_name": "Cricket Scorer",
+  "name": "PitchPlus – Cricket Scorer",
+  "short_name": "PitchPlus",
   "description": "Score cricket matches offline, see live match status and get Man of the Match automatically.",
   "start_url": "./",
   "scope": "./",

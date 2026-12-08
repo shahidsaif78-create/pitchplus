@@ -1,6 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
+  const APP_VERSION = '1.2.0';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -58,7 +59,7 @@
   /* ---------- home ---------- */
   function renderHome() {
     const hist = load(LS_HIST, []);
-    let h = '<header class="top"><div class="brand">🏏 Offline Cricket Scorer</div></header>' +
+    let h = '<header class="top"><div class="brand">🏏 PitchPlus</div><span class="ver">v' + APP_VERSION + '</span></header>' +
       '<main class="wrap"><button class="btn primary big" id="newM">+ New Match</button>';
     h += '<h2 class="sec">Saved matches</h2>';
     if (!hist.length) h += '<p class="muted">No saved matches yet.</p>';
@@ -172,7 +173,8 @@
       '<button class="btn" id="mShare">Share summary</button>' +
       '<button class="btn" id="mExport">Export match (JSON)</button>' +
       '<button class="btn" id="mEnd">End current innings</button>' +
-      '<button class="btn danger" id="mAbandon">Abandon match</button>',
+      '<button class="btn danger" id="mAbandon">Abandon match</button>' +
+      '<p class="muted small center">PitchPlus v' + APP_VERSION + '</p>',
       (el) => {
         el.querySelector('#mNames').onclick = () => renameSheet();
         el.querySelector('#mShare').onclick = () => share(M, S);
@@ -464,8 +466,43 @@
   }
 
   /* ---------- boot ---------- */
+  /* ---------- updates: show a bar when a new version is on GitHub ---------- */
+  let userUpdate = false;
+  function showUpdateBar(worker) {
+    if (document.getElementById('updBar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'updBar';
+    bar.className = 'upd';
+    bar.innerHTML = '<span class="dot"></span><span>New update available</span><button id="updNow">Update</button>';
+    document.body.prepend(bar);
+    bar.querySelector('#updNow').onclick = () => {
+      bar.querySelector('#updNow').textContent = 'Updating…';
+      userUpdate = true;
+      worker.postMessage('SKIP_WAITING');
+    };
+  }
+
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!userUpdate || reloading) return;   // only reload when the user tapped "Update"
+      reloading = true;
+      location.reload();
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+        const watch = (w) => w && w.addEventListener('statechange', () => {
+          if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar(w);
+        });
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdateBar(reg.waiting);
+        reg.addEventListener('updatefound', () => watch(reg.installing));
+        // check GitHub for a new version on open, when coming back to the app, and every 30 min
+        const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+        window.addEventListener('online', check);
+        setInterval(check, 30 * 60 * 1000);
+      }).catch(() => {});
+    });
   }
   render();
 })();

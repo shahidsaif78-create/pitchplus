@@ -23,6 +23,7 @@ It is a Progressive Web App (PWA): open it once and you can install it on your p
 - **Change bowler mid-over** (injury etc.); the rest of the over is credited to the new bowler
 - **Unlimited Undo**: fix any mistake, even after the match ends
 - **Auto-save**: refresh or close the app and the match continues from the same ball
+- **Update notification**: a yellow bar appears in the app when a new version is published
 - **Match history**: the last 50 matches are saved on the device
 - **Share** the summary (WhatsApp etc.) and **export** the match as JSON
 
@@ -86,7 +87,8 @@ const state = E.replay(match);
 console.log(E.status(match, state), E.momTable(match, state)[0]);
 ```
 
-> When you change any file, bump `CACHE` in `sw.js` (e.g. `ocs-v2`) so installed apps pick up the update.
+> **Releasing an update:** after changing any file, increase `VERSION` in `sw.js` and `APP_VERSION` in `app.js` (e.g. `1.2.0` → `1.3.0`).
+> Installed apps check for updates on open and show a yellow **"New update available"** bar; tapping **Update** reloads the new version without losing saved matches.
 
 ## License
 
