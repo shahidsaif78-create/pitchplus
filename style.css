@@ -133,3 +133,5 @@ body { background: var(--bg); }
 .seg3 { grid-template-columns: repeat(3, 1fr); }
 .seg2 button, .seg3 button { padding: 10px 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; font-size: 13px; font-weight: 600; }
 .seg2 button.on, .seg3 button.on { background: var(--accent); border-color: var(--accent); color: #06140c; }
+.hand.ask { border: 1px dashed currentColor; cursor: pointer; font-family: inherit; animation: blink 1.6s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .45; } }

@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.6.0';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.6.1';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';
@@ -253,6 +253,27 @@
   const handTag = (m, team, n) => { const h = profOf(m, team, n).bat; return h ? ' <span class="hand">' + h + '</span>' : ''; };
   const bowlTag = (m, team, n) => { const b = bowlShort(profOf(m, team, n)); return b ? ' <span class="hand bw">' + b + '</span>' : ''; };
 
+  const askHand = (team, n) => profOf(M, team, n).bat ? handTag(M, team, n) :
+    ' <button class="hand ask" data-ah="' + team + '" data-an="' + esc(n) + '">RHB/LHB?</button>';
+  const askBowl = (team, n) => profOf(M, team, n).style ? bowlTag(M, team, n) :
+    ' <button class="hand bw ask" data-ab="' + team + '" data-an="' + esc(n) + '">Style?</button>';
+  function setHandSheet(team, name) {
+    sheet(name + ' – batting hand', handSeg(profOf(M, team, name).bat) + '<button class="btn primary big" id="hSave">Save</button>', (el) => {
+      bindSegs(el);
+      el.querySelector('#hSave').onclick = () => { setProf(team, name, { bat: segVal(el, 'bat') }); save(); render(); };
+    });
+  }
+  function setBowlSheet(team, name) {
+    sheet(name + ' – bowling style', bowlForm(profOf(M, team, name)) + '<button class="btn primary big" id="bSave">Save</button>', (el) => {
+      bindSegs(el);
+      el.querySelector('#bSave').onclick = () => {
+        const style = segVal(el, 'style');
+        if (!style) return alert('Please choose the bowling type.');
+        setProf(team, name, { arm: segVal(el, 'arm'), style }); save(); render();
+      };
+    });
+  }
+
   /* form pieces (used in pop-ups) */
   function handSeg(cur) {
     return '<div class="seg2" data-g="bat">' + ['RHB', 'LHB'].map((h) =>
@@ -384,14 +405,14 @@
     if (tab === 'live') {
       const row = (n, star) => {
         const b = I.bat[n];
-        return '<tr><td><button class="nmbtn" data-rt="' + I.bt + '" data-rn="' + esc(n) + '">' + esc(n) + ' <span class="pen">✎</span></button>' + (star ? ' <b class="star">*</b>' : '') + handTag(M, I.bt, n) + '</td><td><b>' + b.r + '</b></td><td>' + b.b +
+        return '<tr><td><button class="nmbtn" data-rt="' + I.bt + '" data-rn="' + esc(n) + '">' + esc(n) + ' <span class="pen">✎</span></button>' + (star ? ' <b class="star">*</b>' : '') + askHand(I.bt, n) + '</td><td><b>' + b.r + '</b></td><td>' + b.b +
           '</td><td>' + b.f4 + '</td><td>' + b.f6 + '</td><td>' + sr(b.r, b.b) + '</td></tr>';
       };
       const w = I.bowl[I.bowler];
       const chips = I.thisOver.map((c) => '<span class="chip ' + (c.w ? 'cw' : c.r === 4 ? 'c4' : c.r === 6 ? 'c6' : c.x ? 'cx' : '') + '">' + esc(c.label) + '</span>').join('') || '<span class="muted small">New over</span>';
       body = '<section class="card tight"><table class="t"><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>' +
         row(I.striker, true) + row(I.nonStriker, false) + '</tbody></table>' +
-        '<table class="t"><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody><tr><td><button class="nmbtn" data-rt="' + (1 - I.bt) + '" data-rn="' + esc(I.bowler) + '">' + esc(I.bowler) + ' <span class="pen">✎</span></button>' + bowlTag(M, 1 - I.bt, I.bowler) +
+        '<table class="t"><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody><tr><td><button class="nmbtn" data-rt="' + (1 - I.bt) + '" data-rn="' + esc(I.bowler) + '">' + esc(I.bowler) + ' <span class="pen">✎</span></button>' + askBowl(1 - I.bt, I.bowler) +
         '</td><td>' + E.oversStr(w.balls) + '</td><td>' + w.maidens + '</td><td>' + w.r + '</td><td><b>' + w.w + '</b></td><td>' + f1(E.rate(w.r, w.balls)) + '</td></tr></tbody></table></section>' +
         '<section class="over"><span class="muted small">This over</span><div class="chips">' + chips + '</div></section>' +
         '<section class="pad">' +
@@ -422,6 +443,8 @@
     app.querySelector('#chBowl').onclick = () => changeBowlerSheet(I);
     app.querySelector('#names').onclick = () => renameSheet();
     app.querySelectorAll('[data-rn]').forEach((b) => b.onclick = () => quickRename(+b.dataset.rt, b.dataset.rn));
+    app.querySelectorAll('[data-ah]').forEach((b) => b.onclick = () => setHandSheet(+b.dataset.ah, b.dataset.an));
+    app.querySelectorAll('[data-ab]').forEach((b) => b.onclick = () => setBowlSheet(+b.dataset.ab, b.dataset.an));
   }
 
   function extraSheet(x) {
