@@ -1,7 +1,7 @@
 /* Offline Cricket Scorer – UI */
 (function () {
   'use strict';
-  const APP_VERSION = '1.4.0';   // keep in sync with VERSION in sw.js
+  const APP_VERSION = '1.4.1';   // keep in sync with VERSION in sw.js
   const E = window.CricketEngine;
   const LS_CUR = 'ocs.current';
   const LS_HIST = 'ocs.history';

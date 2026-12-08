@@ -3,7 +3,7 @@
  * When you change ANY file, increase VERSION (and APP_VERSION in app.js).
  * Users then see an "update available" bar inside the app.
  */
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const CACHE = 'pitchplus-' + VERSION;
 const ASSETS = [
   './', './index.html', './style.css', './engine.js', './app.js', './manifest.json',
@@ -12,9 +12,18 @@ const ASSETS = [
 
 self.addEventListener('install', (e) => {
   // always fetch fresh copies from the network, not the browser's HTTP cache
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))));
-  // first install activates straight away; later versions wait for the user to tap "Update"
-  if (!self.registration.active) self.skipWaiting();
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => caches.keys())
+      .then((keys) => {
+        // Activate straight away on first install, or when the phone still has an old
+        // version (1.0/1.1) that has no "Update" button – otherwise it would wait forever.
+        // Versions with the update bar have caches named "pitchplus-…" and wait for the user to tap Update.
+        const hasUpdateBar = keys.some((k) => k.startsWith('pitchplus-') && k !== CACHE);
+        if (!self.registration.active || !hasUpdateBar) return self.skipWaiting();
+      })
+  );
 });
 
 self.addEventListener('message', (e) => {

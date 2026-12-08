@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.4.1",
+    "date": "2026-12-08",
+    "notes": [
+      "Fix: phones with the first version of the app now update automatically"
+    ]
+  },
+  {
     "version": "1.4.0",
     "date": "2026-12-08",
     "notes": [
